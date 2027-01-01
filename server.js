@@ -9,8 +9,10 @@ const {setting,trafficGuard,createPublicAssets}=require('./performance.cjs');
 const {createCatalogue}=require('./catalogue-cache.cjs');
 
 const ROOT = __dirname;
+const HOSTED=process.env.VERCEL==='1'||process.env.YORUVERSE_HOSTED==='1';
+const hostedMedia=HOSTED?require('./hosted-media.cjs').createHostedMedia():null;
 const envFile = path.join(ROOT, '.env');
-if (fs.existsSync(envFile)) {
+if (!HOSTED && fs.existsSync(envFile)) {
   if (typeof process.loadEnvFile === 'function') process.loadEnvFile(envFile);
   else console.warn('[YoruVerse] This Node version cannot read .env directly. Use Node.js 24 or set environment variables before launch.');
 }
@@ -25,6 +27,7 @@ let shuttingDown = false;
 
 function log(message) { console.log(`[YoruVerse] ${message}`); }
 function checkApi(timeoutMs = 1200) {
+  if(HOSTED)return hostedMedia.check();
   return new Promise(resolve => {
     const req = http.get(`${API_URL}/`, res => {
       res.resume();
@@ -121,8 +124,12 @@ app.get('/api/health', async (_req, res) => {
   const result = await cachedHealth();
   res.status(result.ok ? 200 : 503).json({ ok: result.ok });
 });
-require('./sdk-dub.cjs').registerSdkDub(app,{log});
-app.use('/api/anivexa', (req, res) => {
+if(HOSTED){
+ app.use('/api/dub',hostedMedia.handle);
+ app.use('/api/anivexa',hostedMedia.handle);
+}else{
+ require('./sdk-dub.cjs').registerSdkDub(app,{log});
+ app.use('/api/anivexa', (req, res) => {
   const upstreamPath = req.originalUrl.replace(/^\/api\/anivexa/, '') || '/';
   const headers={...req.headers,host:`127.0.0.1:${API_PORT}`};
   // Do not forward hop-by-hop connection headers to the pooled local socket.
@@ -152,20 +159,33 @@ app.use('/api/anivexa', (req, res) => {
   res.once('close',()=>{clear();if(!res.writableFinished){proxyReq.destroy();upstream?.destroy();}});
   req.once('aborted',()=>proxyReq.destroy());
   req.pipe(proxyReq);
-});
+ });
+}
 // Public files only. Never expose server configuration, API source, or logs.
 const staticOptions = {maxAge:process.env.NODE_ENV === 'production' ? '1h' : 0,dotfiles:'deny'};
 const pages = new Set(['index','about','browse','community','detail','help','history','my-list','offline','privacy','profile','schedule','settings','terms','watch']);
-app.use(createPublicAssets(ROOT,pages));
-app.use('/assets',express.static(path.join(ROOT,'assets'),{...staticOptions,maxAge:86400000}));
-app.get('/',(_req,res)=>res.sendFile(path.join(ROOT,'index.html')));
+if(HOSTED){
+ // Vercel serves public/ through its CDN. The bundled templates also provide
+ // clean-path HTML routes when a request reaches the Express function.
+ const html=require('./vercel-pages.cjs');
+ app.get('/',(_req,res)=>res.type('html').set('Cache-Control','no-cache').send(html.index));
+ app.get('/:file',(req,res,next)=>{
+  const name=req.params.file.replace(/\.html$/,'');
+  if(pages.has(name))return res.type('html').set('Cache-Control','no-cache').send(html[name]);
+  next();
+ });
+}else{
+ app.use(createPublicAssets(ROOT,pages));
+ app.use('/assets',express.static(path.join(ROOT,'assets'),{...staticOptions,maxAge:86400000}));
+ app.get('/',(_req,res)=>res.sendFile(path.join(ROOT,'index.html')));
 app.get('/:file',(req,res,next)=>{
   const file=req.params.file;
   if(file==='manifest.webmanifest'||file==='sw.js')return res.sendFile(path.join(ROOT,file));
   const name=file.replace(/\.html$/,'');
   if(pages.has(name))return res.sendFile(path.join(ROOT,name+'.html'));
   next();
-});
+ });
+}
 app.get('*', (req, res, next) => {
   if (req.path.startsWith('/api/')) return next();
   res.status(404).send('Not found');
@@ -218,10 +238,10 @@ function shutdown() {
   if (webServer) webServer.close();
 }
 let previousRequests=0;
-const performanceLog=setInterval(()=>{
+const performanceLog=HOSTED?null:setInterval(()=>{
  const g=guard.stats(),c=catalogue.stats(),total=g.accepted+g.rejected+g.limited;
  if(total!==previousRequests){previousRequests=total;log(`Performance: requests=${total}, active=${g.active}, busy=${g.rejected}, limited=${g.limited}, catalogue-hits=${c.hits}, shared-requests=${c.joined}, cache=${Math.round(c.bytes/1024)}KiB, RSS=${Math.round(process.memoryUsage().rss/1024/1024)}MiB`);}
-},60000);performanceLog.unref();
+},60000);performanceLog?.unref();
 async function main() {
   webServer = app.listen(PORT, '0.0.0.0', () => {
     log(`Website is running at http://localhost:${PORT}`);
@@ -237,6 +257,11 @@ async function main() {
     shutdown();
   });
 }
-process.on('SIGINT', () => { shutdown(); });
-process.on('SIGTERM', () => { shutdown(); });
-main().catch(err => { log(`FATAL: ${err.stack || err}`); shutdown(); process.exitCode = 1; });
+module.exports=app;
+// Importing the HTTP handler in Vercel never launches a companion process,
+// opens a browser, starts an interval, or binds a local listening port.
+if(!HOSTED && require.main===module){
+ process.on('SIGINT',()=>shutdown());
+ process.on('SIGTERM',()=>shutdown());
+ main().catch(err=>{log(`FATAL: ${err.stack||err}`);shutdown();process.exitCode=1;});
+}
