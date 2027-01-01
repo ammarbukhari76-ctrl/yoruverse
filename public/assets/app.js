@@ -520,121 +520,30 @@ function episodeWatchPath(ep,animeId,lang){
 }
 async function loadWatch(){
  const player=$('#playerStage'),list=$('#episodeList');if(!player||!list)return;
- let animeId=params.get('animeId'),title=params.get('title')||'';
- if(!animeId&&!title){player.innerHTML='<div class="player-empty"><div class="player-orbit">▶</div><h2>Finding your first anime…</h2><p>Loading a featured title.</p></div>';try{const featured=await fetchList({page:1,perPage:1,sort:['TRENDING_DESC']});if(featured.media?.[0]){animeId=String(featured.media[0].id);title=featured.media[0].title;params.set('animeId',animeId);params.set('title',title);history.replaceState({},'',`${location.pathname}?${params.toString()}`)}else throw new Error('No featured title returned')}catch(e){showStatus(player,'Could not load a featured title. Check your internet connection and refresh.',true);return}}
- 
- const metaPromise=(animeId&&/^\d+$/.test(animeId)?fetchDetail(animeId):Promise.resolve(null)).catch(()=>null);
- metaPromise.then(meta=>{if(meta&&$('#watchTitle'))$('#watchTitle').textContent=meta.title});
- const episodeCacheKey='yv_episode_lists_v4';
- try{for(let i=localStorage.length-1;i>=0;i--){const k=localStorage.key(i);if(k?.startsWith('yv_episodes_v3_'))localStorage.removeItem(k)}}catch{}
- const allEpisodeLists=storeGet(episodeCacheKey,{})||{};
- const savedEpisodes=allEpisodeLists[animeId];
- const cachedEpisodes=savedEpisodes&&Date.now()-savedEpisodes.time<10*60*1000&&Array.isArray(savedEpisodes.rows)&&savedEpisodes.rows.length?savedEpisodes.rows:null;
- const episodePromise=animeId&&/^\d+$/.test(animeId)
-   ?(cachedEpisodes?Promise.resolve(cachedEpisodes):anivexa(`/episodes/anihq/animenosub/reanime/${encodeURIComponent(animeId)}`).then(data=>{
-    const rows=normalizeEpisodeRows(data,animeId).filter(x=>x.lang==='sub');
-    if(rows.length){
-     // No raw response, playback URLs, or subtitle URLs are cached.
-     const clean=({provider,lang,languageConflict,id,number,title,filler})=>({provider,lang,languageConflict,id,number,title,filler});
-     const compact=rows.map(row=>({...clean(row),sources:row.sources.map(clean)}));
-     const entries=Object.entries({...allEpisodeLists,[animeId]:{time:Date.now(),rows:compact}}).filter(([,v])=>Date.now()-v.time<10*60*1000).sort((a,b)=>b[1].time-a[1].time).slice(0,12);
-     let size=0;try{storeSet(episodeCacheKey,Object.fromEntries(entries.filter(([,v])=>{const n=JSON.stringify(v).length;if(size+n>450000)return false;size+=n;return true})))}catch{}
-    }
-    return rows;
-   }))
-   :Promise.reject(new Error('Open this anime from the YoruVerse catalogue.'));
- player.innerHTML=tuning("Tuning in…","Finding available episodes");list.innerHTML='<div class="status-line" role="status">Finding available episodes…</div>';
- const [meta,episodeResult]=await Promise.all([metaPromise,episodePromise.then(data=>({data})).catch(error=>({error}))]);
- const initialEpisodeData=episodeResult.data;
- const displayTitle=meta?.title||title||'Selected anime';if($('#watchTitle'))$('#watchTitle').textContent=displayTitle;
- if(meta?.id){const link=$("#watchDetailsLink");if(link){link.href="detail.html?id="+encodeURIComponent(meta.id);link.hidden=false}}
-
- list.innerHTML='<div class="status-line">Finding available episodes…</div>';
- try{
-  if(!animeId||!/^\d+$/.test(animeId))throw new Error('Open this anime from the YoruVerse catalogue.');
-  // SUB keeps the existing Anivexa episode data and sources. DUB is fetched
-  // only on selection, so anime-sdk availability cannot delay SUB playback.
-  const subEpisodes=Array.isArray(initialEpisodeData)?initialEpisodeData:[];
-  let lang=subEpisodes.length?'sub':'dub',dubEpisodes=[],dubReady=false,dubPromise=null,selection=0,preferredNumber=null;
-  list.innerHTML=`<div class="yv-episode-controls"><div class="yv-lang-tabs" role="group" aria-label="Audio language"><button type="button" data-lang="sub" class="yv-lang-btn">SUB</button><button type="button" data-lang="dub" class="yv-lang-btn">DUB</button></div></div><div class="yv-episode-items" id="yvEpisodeItems"></div>`;
-  const mount=$('#yvEpisodeItems');
-  function stopPrevious(){
-   window.__yvPlaybackRequestId=(window.__yvPlaybackRequestId||0)+1;
-   if(window.__yvPlaybackCleanup){try{window.__yvPlaybackCleanup()}catch{}window.__yvPlaybackCleanup=null}
-   $('#yvPlaybackExtras')?.remove();window.__yvEpisodeNav=null;
-  }
-  function empty(message){
-   player.innerHTML=`<div class="player-empty"><div class="player-orbit">!</div><h2>${lang.toUpperCase()} episodes</h2><p>${escapeHTML(message)}</p></div>`;
-   if($('#currentEpisode'))$('#currentEpisode').textContent=lang.toUpperCase()+' unavailable';
-  }
-  function renderEpisodes(available){
-   available=available.slice().sort((a,b)=>Number(a.number)-Number(b.number));
-   const selectedIndex=Math.max(0,available.findIndex(ep=>String(ep.number)===String(preferredNumber)));
-   mount.innerHTML=available.map((ep,i)=>`<button class="episode ${i===selectedIndex?'active':''}" data-ep-index="${i}"><span class="ep-num">${escapeHTML(ep.number||i+1)}</span><span>${escapeHTML(ep.title||'Episode '+(i+1))}<small>${lang==='dub'?'DUB':(ep.filler?'SUB · Filler':'SUB')}</small></span></button>`).join('');
-   const filter=$('#episodeSearch');if(filter)$$('.episode',mount).forEach(b=>b.hidden=!b.innerText.toLowerCase().includes(filter.value.toLowerCase()));
-   const capturedLang=lang;
-   const play=item=>{
-    if(capturedLang!==lang||!item)return;
-    const idx=available.indexOf(item);preferredNumber=item.number;
-    if(!window.__yvEpisodeNav)return;window.__yvEpisodeNav.index=idx;
-    $$('.episode',mount).forEach(b=>b.classList.toggle('active',Number(b.dataset.epIndex)===idx));
-    return playAnivexaEpisode(item,animeId,displayTitle,meta,capturedLang,item.sources||[item]);
-   };
-   window.__yvEpisodeNav={available,index:selectedIndex,play};
-   mount.onclick=e=>{const b=e.target.closest('[data-ep-index]');if(b)play(available[Number(b.dataset.epIndex)])};
-   if(available.length)return play(available[selectedIndex]);
-  }
-  async function selectLanguage(next,{reload=false}={}){
-   const request=++selection;lang=next;stopPrevious();
-   $$('[data-lang]',list).forEach(b=>{const active=b.dataset.lang===lang;b.classList.toggle('active',active);b.setAttribute('aria-pressed',String(active))});
-   mount.onclick=null;
-   if(next==='sub'){
-    if(!subEpisodes.length){const message=episodeResult.error?'Could not load SUB episodes. Please try again.':'No SUB episodes are currently available.';showStatus(mount,message,true);empty(message);return}
-    return renderEpisodes(subEpisodes);
-   }
-   showStatus(mount,'Finding English DUB episodes…');
-   player.innerHTML=tuning("Finding English DUB…","Checking available episodes");
-   if($('#currentEpisode'))$('#currentEpisode').textContent='Loading DUB…';
-   try{
-    if(!dubReady||reload){
-     if(!dubPromise){
-      dubReady=false;
-      dubPromise=sdkDub('episodes',{animeId,title:displayTitle,aliases:[meta?.romaji,meta?.english].filter(Boolean),year:meta?.year,episodeCount:meta?.episodes}).then(data=>{
-       dubEpisodes=(Array.isArray(data.episodes)?data.episodes:[]).map(ep=>({...ep,lang:'dub',provider:'anime-sdk',catalogId:data.catalogId}));
-       dubReady=true;
-      }).finally(()=>{dubPromise=null});
-     }
-     await dubPromise;
-    }
-    if(request!==selection||lang!=='dub')return;
-    if(!dubEpisodes.length)throw new Error('anime-sdk has no English DUB episodes for this title.');
-    return renderEpisodes(dubEpisodes);
-   }catch(e){
-    if(request!==selection||lang!=='dub')return;
-    const message="English DUB episodes are unavailable right now. Please try again.";empty(message);showStatus(mount,message,true);
-    const retry=document.createElement('button');retry.type='button';retry.className='btn btn-ghost';retry.textContent='Retry DUB list';retry.onclick=()=>selectLanguage('dub',{reload:true});mount.append(retry);
-   }
-  }
-  window.__yvReloadDubList=()=>selectLanguage('dub',{reload:true});
-  list.querySelectorAll('[data-lang]').forEach(b=>b.addEventListener('click',()=>{if(b.dataset.lang!==lang)selectLanguage(b.dataset.lang)}));
-  await selectLanguage(lang);
- }catch(e){showStatus(list,'Episodes are temporarily unavailable. Please try again.',true);player.innerHTML=`<div class="player-empty"><div class="player-orbit">▶</div><h2>Episodes unavailable</h2><p>No playable episodes were found. Please try again.</p><a class="btn btn-primary" href="browse.html">Choose another anime</a></div>`}
-}
-function dubPlayers(data,lang,provider){
- const players=new Map();
- if(lang!=='dub'||provider!=='reanime'||data.audio!=='dub')return players;
- for(const item of [data.streams,data.embeds].filter(Array.isArray).flat()){
-  if(!item|| (item.audio||item.type)!=='dub')continue;
-  const label=item.server||item.name;
-  if(!['HD-1','HD-2'].includes(label))continue;
-  try{
-   const url=new URL(item.embed||item.url);
-   if(url.origin==='https://flixcloud.cc'&&!url.username&&!url.password&&url.pathname.startsWith('/e/')&&url.pathname.length>3)
-    players.set(label,url.href);
-  }catch{}
+ const id=params.get('animeId'),title=params.get('title')||'Official anime';
+ const catalogue=[{title:'Made in Abyss: The Golden City of the Scorching Sun',aliases:['made in abyss: the golden city of the scorching sun','made in abyss: retsujitsu no ougonkyou'],number:1,lang:'SUB',video:'hH0sqO0kz6Y',channel:'Muse Asia'}];
+ const meta=id&&/^\d+$/.test(id)?await fetchDetail(id).catch(()=>null):null;
+ const names=[title,meta?.title,meta?.romaji,meta?.english].filter(Boolean).map(x=>x.toLowerCase().trim());
+ const rows=catalogue.filter(x=>!id&&!params.get('title')||x.aliases.some(a=>names.includes(a)));
+ $('#watchTitle').textContent=meta?.title||title;
+ if(id){const link=$('#watchDetailsLink');link.href='detail.html?id='+encodeURIComponent(id);link.hidden=false;}
+ const links='<div class="status-line"><a class="site-link" href="https://www.youtube.com/@MuseAsia" target="_blank" rel="noopener">Muse Asia</a> · <a class="site-link" href="https://www.youtube.com/@AniOneAsia" target="_blank" rel="noopener">Ani-One Asia</a></div>';
+ function render(lang){
+ list.innerHTML='<div class="yv-episode-controls"><div class="yv-lang-tabs"><button class="yv-lang-btn" data-lang="SUB">SUB</button><button class="yv-lang-btn" data-lang="DUB">DUB</button></div></div><div id="yvEpisodeItems"></div>'+links;
+ list.querySelectorAll('[data-lang]').forEach(b=>{b.setAttribute('aria-pressed',String(b.dataset.lang===lang));b.onclick=()=>render(b.dataset.lang)});
+ const mount=$('#yvEpisodeItems'),available=rows.filter(x=>x.lang===lang);
+ player.innerHTML='<div class="player-empty"><div class="player-orbit">▶</div><h2>Official episodes</h2><p>'+ (available.length?'Choose an episode to play.':'No official '+lang+' episode is listed for this title. Browse the official channels.')+'</p></div>';
+ $('#currentEpisode').textContent=available.length?'Choose an episode':lang+' unavailable';
+ available.forEach(row=>{const button=document.createElement('button');button.className='episode';button.textContent=row.title+' · Episode '+row.number+' · '+row.lang;mount.append(button);button.onclick=()=>{
+ const frame=document.createElement('iframe');frame.src='https://www.youtube-nocookie.com/embed/'+row.video+'?playsinline=1';frame.title=row.title+' episode '+row.number;frame.allow='encrypted-media; picture-in-picture; fullscreen';frame.allowFullscreen=true;frame.referrerPolicy='strict-origin-when-cross-origin';player.replaceChildren(frame);
+ $('#watchTitle').textContent=row.title;$('#currentEpisode').textContent='Episode '+row.number+' · '+row.lang;
+ if(meta)saveHistory(meta,'Episode '+row.number+' · '+row.lang);
+ }});
+ available.forEach(row=>{const a=document.createElement('a');a.className='site-link';a.href='https://www.youtube.com/watch?v='+row.video;a.target='_blank';a.rel='noopener';a.textContent='Watch episode '+row.number+' on '+row.channel;mount.append(a)});
  }
- return players;
+ render('SUB');
 }
+
 async function playAnivexaEpisode(ep,animeId,title,meta,lang,fallbacks=[],refresh=false){
  const player=$('#playerStage');if(!player)return;
  $('#yvPlaybackExtras')?.remove();

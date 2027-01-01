@@ -1,4 +1,4 @@
-const CACHE='yoruverse-prism-final-v8';
+const CACHE='yoruverse-prism-official-v9';
 const SHELL=['./','./index.html','./browse.html','./schedule.html','./my-list.html','./history.html','./profile.html','./settings.html','./about.html','./help.html','./privacy.html','./terms.html','./community.html','./detail.html','./watch.html','./offline.html','./assets/styles.css','./assets/motion.css','./assets/prism.css','./assets/final.css','./assets/cinema.css','./assets/artwork.css','./assets/player-ui.js','./assets/motion.js','./assets/hero-night.webp','./assets/fonts/manrope.woff2','./assets/fonts/space-grotesk.woff2','./assets/app.js','./assets/config.js','./assets/icon.svg','./manifest.webmanifest'];
 const known=new Set(SHELL.map(p=>new URL(p,self.registration.scope).pathname));
 self.addEventListener('install',event=>{event.waitUntil(caches.open(CACHE).then(cache=>cache.addAll(SHELL)).then(()=>self.skipWaiting()));});
