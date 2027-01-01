@@ -168,6 +168,15 @@ if(HOSTED){
  // Vercel serves public/ through its CDN. The bundled templates also provide
  // clean-path HTML routes when a request reaches the Express function.
  const html=require('./vercel-pages.cjs');
+app.use('/assets', express.static(path.join(ROOT, 'public', 'assets'), staticOptions));
+
+app.get('/manifest.webmanifest', (_req, res) => {
+  res.sendFile(path.join(ROOT, 'public', 'manifest.webmanifest'));
+});
+
+app.get('/sw.js', (_req, res) => {
+  res.sendFile(path.join(ROOT, 'public', 'sw.js'));
+});
  app.get('/',(_req,res)=>res.type('html').set('Cache-Control','no-cache').send(html.index));
  app.get('/:file',(req,res,next)=>{
   const name=req.params.file.replace(/\.html$/,'');
