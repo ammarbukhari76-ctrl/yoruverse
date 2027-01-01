@@ -14,7 +14,12 @@
     "node": ">=18"
   },
   "dependencies": {
+    "anime-sdk": "1.1.0",
+    "dotenv": "^16.4.5",
     "express": "^4.21.2",
-    "anime-sdk": "1.1.0"
+    "playwright-core": "^1.63.0",
+    "socks": "^2.8.11",
+    "undici": "^6.29.1",
+    "wreq-js": "^3.2.0"
   }
 }

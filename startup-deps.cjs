@@ -5,11 +5,28 @@ const {spawn} = require('node:child_process');
 
 // Do not run npm again if the declared direct dependencies are installed.
 function missingDependencies(dir) {
-  const manifest = JSON.parse(fs.readFileSync(path.join(dir, 'package.json'), 'utf8'));
-  return Object.keys(manifest.dependencies || {}).filter(name =>
-    !fs.existsSync(path.join(dir, 'node_modules', name, 'package.json')));
-}
+  const manifest = JSON.parse(
+    fs.readFileSync(path.join(dir, 'package.json'), 'utf8')
+  );
 
+  return Object.keys(manifest.dependencies || {}).filter(name => {
+    let current = dir;
+
+    while (true) {
+      const packagePath = path.join(
+        current, 'node_modules', name, 'package.json'
+      );
+
+      if (fs.existsSync(packagePath)) return false;
+
+      const parent = path.dirname(current);
+      if (parent === current) break;
+      current = parent;
+    }
+
+    return true;
+  });
+}
 function npmInstallCommand(dir, platform = process.platform, env = process.env) {
   const clean = !fs.existsSync(path.join(dir, 'node_modules')) &&
     fs.existsSync(path.join(dir, 'package-lock.json'));
