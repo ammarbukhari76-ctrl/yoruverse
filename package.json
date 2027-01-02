@@ -12,10 +12,10 @@
     "build:vercel": "node prepare-vercel.cjs"
   },
   "engines": {
-    "node": ">=18"
+    "node": "24.x"
   },
   "dependencies": {
-    "express": "^4.21.2",
-    "anime-sdk": "1.1.0"
+    "anime-sdk": "1.1.0",
+    "express": "^4.21.2"
   }
 }
