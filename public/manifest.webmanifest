@@ -1,0 +1,18 @@
+{
+  "name": "YoruVerse \u2014 Anime After Dark",
+  "short_name": "YoruVerse",
+  "description": "Discover anime, play official trailers, and manage your watchlist.",
+  "start_url": "./index.html",
+  "scope": "./",
+  "display": "standalone",
+  "background_color": "#07070B",
+  "theme_color": "#07070B",
+  "icons": [
+    {
+      "src": "assets/icon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any maskable"
+    }
+  ]
+}

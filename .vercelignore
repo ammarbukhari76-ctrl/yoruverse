@@ -1,0 +1,10 @@
+node_modules
+.git
+.vercel
+.env
+.env.*
+!.env.example
+dub-catalog.json
+*.log
+anivexa-api/
+tests/
